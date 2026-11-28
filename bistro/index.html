@@ -2626,7 +2626,13 @@ GP.stepCust=function(c,dt){
 };
 
 /* ----- actions ----- */
-GP.nearest=function(p){let best=null,bd=14;for(const s of ST){for(const side of[1,2]){const ip=side===1?s.ip:s.ip2;if(!ip)continue;const d=Math.hypot(p.x-ip[0],p.y-ip[1]);if(d<bd){bd=d;best={s,side}}}}return best};
+GP.nearest=function(p){let best=null,bd=1e9;const fx=p.x,fy=p.y-4;
+  for(const s of ST){let d,side=1,lim=12;
+    if(s.k==='pass'){side=p.x<133?1:2;const ip=side===1?s.ip:s.ip2;d=Math.hypot(p.x-ip[0],p.y-ip[1]);lim=16}
+    else{const r=s.rect;d=Math.hypot(fx-clamp(fx,r.x,r.x+r.w),fy-clamp(fy,r.y,r.y+r.h));
+      if(s.k==='table'){lim=14;if(s.cust&&s.cust.st!=='in'&&s.cust.st!=='out')d=Math.min(d,Math.hypot(p.x-s.seat[0],p.y-s.seat[1])-2)}}
+    if(d<lim&&d<bd){bd=d;best={s,side}}}
+  return best};
 GP.missing=function(t){const D=DISHES[t.dish];return D.ing.find(i=>(this.resto.stock[i]|0)<=0)||null};
 GP.nextTicket=function(){return this.tickets.find(t=>t.st==='q')||null};
 GP.itemName=function(it){const t=this.tk(it.tid),D=DISHES[it.d],tag=t&&t.st!=='x'?' (T'+(t.tb+1)+')':' (no order)';return D.n+tag};
@@ -2747,7 +2753,7 @@ GP.step=function(dt,inputs){
     if(p.busy){if(G.t>=p.busy.until){const b=p.busy;p.busy=null;if(!p.bot&&!p.auto)G.hk.mgClose(p.slot);b.done(b.botRes||null)}continue}
     if(p.bot)G.stepBot(p,dt);else if(inputs[p.slot])G.input(p,inputs[p.slot],dt)}
   for(const p of G.pl)if(!p.bot){p.hintT-=dt;if(p.hintT<=0){p.hintT=.15;const o=G.opts(p),h={a:o.a?o.a.l:'',b:o.b?o.b.l:'',hold:p.hands.map(it=>G.itemName(it)+(it.st==='raw'?' — raw':it.st==='chop'?' — chopped':'')),busy:!!p.busy};
-    const k=JSON.stringify(h);if(k!==p.hintK){p.hintK=k;G.hk.status(p.slot,h)}}}
+    p.near=(o.a||o.b)?G.nearest(p):null;const k=JSON.stringify(h);if(k!==p.hintK){p.hintK=k;G.hk.status(p.slot,h)}}}
   for(const f of G.fx){f.l-=dt;if(f.txt)f.y-=dt*6}G.fx=G.fx.filter(f=>f.l>0);
   if(!open){const late=G.t>G.dayLen+45;if(late)for(const c of G.custs)if(c.st!=='out'&&c.st!=='in'){if(c.st!=='eat'){G.stats.left++;G.review(c,1,'Restaurant closed on me!')}G.leave(c)}
     if(!G.custs.length||late)G.finish()}
@@ -2821,6 +2827,10 @@ GP.draw=function(c,al){
     if(it.st==='done'){if(it.over>10){px(c,x-1,14,3,3,'rgba(120,110,130,.7)');px(c,x+1,10,3,3,'rgba(120,110,130,.5)')}else if((G.t*4|0)%2)px(c,x+5,22,2,2,'#FFF3B0')}
     if(it.st==='pot'){px(c,x-6,35,12,2,'#4A3F5C');px(c,x-6,35,12*(1-clamp(it.t/6,0,1)),2,'#8CCB9A')}}
   for(const s of passes){const it=s.items[0];if(!it)continue;itemSprite(c,it,133,s.y+5);const t=G.tk(it.tid);txt(c,t&&t.st!=='x'?'T'+(t.tb+1):'?',133,s.y-1,4,'#3A3150')}
+  // highlight what each human player can use right now
+  for(const p of G.pl){if(p.bot||!p.near||p.busy)continue;const s=p.near.s,col=PCOL[p.slot]||'#FFF1B5',a=.55+.45*Math.sin(G.t*8);
+    let r=s.k==='pass'?{x:127,y:s.y-1,w:12,h:14}:s.k==='table'?{x:s.rect.x,y:s.rect.y-20,w:s.rect.w,h:s.rect.h+20}:s.rect;
+    c.globalAlpha=a;c.strokeStyle=col;c.lineWidth=1.5;c.strokeRect(r.x-1.5,r.y-1.5,r.w+3,r.h+3);c.globalAlpha=1}
   // entities sorted by y
   const ents=[];for(const cu of G.custs)ents.push({y:cu.y,cu});for(const p of G.pl)ents.push({y:p.py+(p.y-p.py)*al,p});ents.sort((a,b)=>a.y-b.y);
   for(const e of ents){
@@ -2955,7 +2965,7 @@ PP.onMsg=function(d){const P=this;
   case 'hello':P.slot=d.p;$('phSlot').textContent=P.solo?'SOLO':'P'+(d.p+1);$('phSlot').style.background=PCOL[d.p];P.sendProf();break;
   case 'mode':{P.m=d.m;P.taken=d.taken||[];P.info=d.info;if(d.role)P.role=d.role;P.ready=!!d.ready;
     if(d.m==='lobby'){P.closeMG();P.view('lobby');P.renderLobby()}else if(d.m==='play'){P.view('play');P.renderRole()}else if(d.m==='wait')P.view('wait');break}
-  case 'deny':P.toast(ROLE[d.role].n+' is taken');buzz([30,40,30]);break;
+  case 'deny':{P.toast(ROLE[d.role].n+' is taken — switched role');buzz([30,40,30]);const f=ROLES.find(r=>r!==d.role&&!P.taken.includes(r));if(f){P.role=f;P.prof.role=f;saveProf(P.prof);P.sendProf()}break}
   case 'st':{const h=d.h;$('hintA').textContent=h.a||'—';$('hintB').textContent=h.b||'—';$('hold').textContent=h.hold&&h.hold.length?'Holding: '+h.hold.join(', '):'Hands empty';break}
   case 'hud':{const h=d.hud;$('phInfo').textContent=`Day ${h.day} · ${h.clock} · ${peso(h.coins)} · ★${h.rating.toFixed(1)}`+(h.rush?' · RUSH':'');break}
   case 'msg':P.toast(d.t);break;
@@ -3070,7 +3080,7 @@ function controller(slot,sid){
   function connect(){try{peer&&peer.destroy()}catch(e){}
     if(typeof Peer==='undefined'){$('connMsg').textContent='Network library missing.';return}
     peer=new Peer({debug:1,...PO});
-    peer.on('open',()=>{conn=peer.connect(sid,{reliable:false,serialization:'json',metadata:{p:slot}});
+    peer.on('open',()=>{conn=peer.connect(sid,{reliable:true,serialization:'json',metadata:{p:slot}});
       conn.on('open',()=>{opened=true;$('connMsg').textContent='Connected!'});conn.on('data',d=>pad.onMsg(d));
       conn.on('close',()=>{opened=false;pad.view('conn');$('connMsg').textContent='Disconnected. Tap to reconnect.'})});
     peer.on('error',e=>{$('connMsg').textContent=e.type==='peer-unavailable'?'Screen not found. Is the game open? Tap to retry.':'Network issue ('+e.type+'). Tap to retry.'})}
