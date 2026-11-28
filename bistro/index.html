@@ -2630,7 +2630,7 @@ const GP=Game.prototype;
 GP.lv=function(role,i){const p=this.player(role);return p&&!p.bot?(p.sk[i]|0):0};
 GP.player=function(role){return this.pl.find(p=>p.role===role)};
 GP.human=p=>p&&!p.bot&&!p.auto&&p.slot>=0&&p.slot<4;
-GP.speed=function(p){let s=56;if(p.role==='server')s*=1+.08*(p.sk[0]|0);if(p.role==='pantry')s*=1+.08*(p.sk[2]|0);if(this.rush&&this.rush.walk)s*=this.rush.walk;if(p.bot&&this.rush)s*=1.1;return s};
+GP.speed=function(p){let s=168;if(p.role==='server')s*=1+.08*(p.sk[0]|0);if(p.role==='pantry')s*=1+.08*(p.sk[2]|0);if(this.rush&&this.rush.walk)s*=this.rush.walk;if(p.bot&&this.rush)s*=1.1;return s};
 GP.cap=function(p){return p.role==='server'?1+((p.sk[2]|0)>=2)+((p.sk[2]|0)>=5):1};
 GP.tk=function(id){return this.tickets.find(t=>t.id===id)};
 GP.toast=function(p,txt,c){this.fx.push({x:p.x,y:p.y-20,txt,c:c||'#3A3150',l:1.6});if(this.human(p))this.hk.msg(p.slot,txt)};
@@ -2753,7 +2753,7 @@ GP.takeOrder=function(p,s){const G=this,pa=s.party,ch=p.sk[1]|0;pa.st='ordering'
   const botPicks=seats.map(se=>{const D=DISHES[se.dish],r=rnd();let pk=r<.55-m?D.best:r<.85-m?D.ok:se.opts.find(o=>o!==D.best&&o!==D.ok);if(!avail(pk))pk=se.opts.find(avail)||null;return pk});
   G.startMG(p,{type:'drink',tb:s.i,seats,stock:Object.fromEntries(Object.keys(DRINKS).map(n=>[n,st[DRK[n]]|0])),time:seats.length*(5+.6*ch)},1+.8*seats.length,{picks:botPicks},res=>{
     if(pa.st!=='ordering')return;const picks=(res&&res.picks)||[];let best=0,bad=0;
-    seats.forEach((se,i)=>{const c=pa.members[se.si],D=DISHES[c.dish];let pk=picks[i];if(pk&&!avail(pk))pk=null;if(pk)st[DRK[pk]]--;
+    seats.forEach((se,i)=>{const c=pa.members[se.si],D=DISHES[c.dish];let pk=picks[i];if(pk&&!avail(pk))pk=null;if(pk){st[DRK[pk]]--;const U=G.resto.used||(G.resto.used={});U[DRK[pk]]=(U[DRK[pk]]|0)+1}
       const grade=pk===D.best?'best':pk===D.ok?'okay':'bad';c.drink=grade;c.noDrink=!pk;if(grade==='best')best++;if(grade==='bad')bad++;
       const t={id:G.tid++,dish:c.dish,tb:s.i,seat:c.si,cust:c,st:'q',drink:grade};G.tickets.push(t);c.ticket=t.id;c.st='food';G.adopt(t)});
     pa.st='food';G.addXP('server',4*seats.length+5*best);
@@ -2770,15 +2770,22 @@ GP.store=function(p,s){const it=p.hands[0];
   p.hands.shift();this.resto.stock[it.ing]=(this.resto.stock[it.ing]|0)+it.n;this.addXP('pantry',3);this.toast(p,'+'+it.n+' '+INGS[it.ing].n,'#2E7D4F');SFX.play('drop')};
 GP.startBasket=function(p,s,t){const it={tid:t.id,d:t.dish,st:'raw',q:.6+.06*(p.sk[1]|0),got:{}};t.st='p';p.hands.push(it);SFX.play('pick');if(DISHES[t.dish].cats.includes(s.cat))this.addCat(p,s,it)};
 GP.addCat=function(p,s,it){const m=this.missing({dish:it.d},s.cat);if(m){this.toast(p,'Out of '+INGS[m].n+'!','#C0392B');SFX.play('bad');return}
-  for(const i of DISHES[it.d].ing)if(INGS[i].k===s.cat)this.resto.stock[i]--;it.got[s.cat]=1;this.addXP('pantry',2);SFX.play('pick');
+  const U=this.resto.used||(this.resto.used={});for(const i of DISHES[it.d].ing)if(INGS[i].k===s.cat){this.resto.stock[i]--;U[i]=(U[i]|0)+1}it.got[s.cat]=1;this.addXP('pantry',2);SFX.play('pick');
   if(!this.basketNeed(it).length)this.toast(p,'Basket complete — to the board!','#2E7D4F')};
 GP.deliveryCost=function(){const b=this.lv('pantry',0);return Math.round(150*(1-.08*b)*(this.rush&&b<1?1.1:1))};
 GP.orderDelivery=function(p){const G=this;if(G.delivery){G.toast(p,'A delivery is already coming','#8A6D1F');return false}
   if(crate.items.length>=6){G.toast(p,'Sort the crate first','#8A6D1F');return false}
   const c=G.deliveryCost();if(G.resto.coins<c){G.toast(p,'Not enough coins','#C0392B');return false}
-  const need=new Set();for(const t of G.tickets)if(t.st==='q')for(const i of DISHES[t.dish].ing)need.add(i);
-  const pool=[...new Set([...G.menu.flatMap(d=>DISHES[d].ing),...Object.values(DRK)])].map(i=>({i,k:(G.resto.stock[i]|0)-(need.has(i)?3:0)+rnd()*.5})).sort((a,b)=>a.k-b.k).slice(0,10);
-  G.resto.coins-=c;G.stats.spent+=c;G.delivery={t:8,items:shuffle(pool.map(x=>({bun:1,ing:x.i,n:6})))};G.toast(p,'Delivery coming in 8s','#2E7D4F');SFX.play('coin');G.addXP('pantry',2);return true};
+  const R=G.resto,st=R.stock,used=R.used||(R.used={}),needQ={},freq={};
+  for(const t of G.tickets)if(t.st==='q')for(const i of DISHES[t.dish].ing)needQ[i]=(needQ[i]||0)+1;
+  for(const d of G.menu){for(const i of DISHES[d].ing)freq[i]=(freq[i]||0)+1;freq[DRK[DISHES[d].best]]=(freq[DRK[DISHES[d].best]]||0)+1;freq[DRK[DISHES[d].ok]]=(freq[DRK[DISHES[d].ok]]||0)+.5}
+  const items=[...new Set([...G.menu.flatMap(d=>DISHES[d].ing),...Object.values(DRK)])],pop=i=>(used[i]|0)+(freq[i]||0)*3;
+  const top=new Set(items.slice().sort((a,b)=>pop(b)-pop(a)).slice(0,Math.ceil(items.length/3)));
+  const def=i=>(needQ[i]||0)-(st[i]|0),score=i=>def(i)>0?1000+def(i):(st[i]|0)<=0?500+pop(i):pop(i)/((st[i]|0)+1)+rnd()*.01;
+  const pickd=items.sort((a,b)=>score(b)-score(a)).slice(0,10),miss=pickd.filter(i=>def(i)>0||(st[i]|0)<=0).length;
+  const n=i=>def(i)>0?Math.min(12,Math.max(top.has(i)?10:6,def(i)+4)):top.has(i)?10:6;
+  R.coins-=c;G.stats.spent+=c;G.delivery={t:8,items:shuffle(pickd.map(i=>({bun:1,ing:i,n:n(i)})))};
+  G.toast(p,'Delivery in 8s: '+(miss?miss+' missing + ':'')+'extra of your top items','#2E7D4F');SFX.play('coin');G.addXP('pantry',2);return true};
 GP.stockSpec=function(){const G=this,need=new Set();for(const t of G.tickets)if(t.st==='q')for(const i of DISHES[t.dish].ing)need.add(i);
   const menuIng=new Set([...G.menu.flatMap(d=>DISHES[d].ing),...Object.values(DRK)]),cats={m:[],v:[],s:[],d:[]};
   for(const i of menuIng)cats[INGS[i].k].push([INGS[i].n,G.resto.stock[i]|0,need.has(i)&&(G.resto.stock[i]|0)<=1,INGS[i].c]);
@@ -3203,7 +3210,7 @@ PP.drawSlices=function(){const m=this.mg;if(!m||m.spec.type!=='chop')return;cons
   c.fillStyle='#DCE3EC';c.fillRect(kx-u*1.2,ky,u*2.4,u*14);c.fillStyle='#4A3F5C';c.fillRect(kx-u*1.6,ky-u*7,u*3.2,u*7);c.fillStyle='#FFFFFF';c.fillRect(kx-u*1.2,ky+u*12,u*1,u*2);
   if(ft<1)requestAnimationFrame(()=>this.drawSlices())};
 PP.drawStock=function(){const P=this,s=P.mg.spec,el=$('mgBody');
-  el.innerHTML=`<h3>Pantry · ${peso(s.coins)}</h3><p>${s.pending?'Delivery truck arrives in '+s.pending+'s':s.crate?'Crate has '+s.crate+' bundle(s) to sort':'A delivery brings 8 bundles of your lowest stock (+6 each)'}</p>
+  el.innerHTML=`<h3>Pantry · ${peso(s.coins)}</h3><p>${s.pending?'Delivery truck arrives in '+s.pending+'s':s.crate?'Crate has '+s.crate+' bundle(s) to sort':'Delivery brings what\'s missing first, then extra of your most-used items (10 bundles)'}</p>
     ${['m','v','s','d'].map(k=>`<div class="scat"><b>${CAT[k]}</b><div class="sitems">${s.cats[k].map(([n,c,need,col])=>`<span class="${c<=0?'zero':''}${need?' need':''}"><i style="background:${col}"></i>${esc(n)} <b>${c}</b></span>`).join('')||'<span>—</span>'}</div></div>`).join('')}
     <button class="big sm" id="mgOrder" ${s.pending||s.coins<s.cost?'disabled':''}>Order delivery ${peso(s.cost)}</button><button class="btn" id="mgClose">Close</button>`;
   $('mgOrder').addEventListener('click',()=>{buzz(15);P.send({k:'mgr',id:s.id,res:{order:1}})});
