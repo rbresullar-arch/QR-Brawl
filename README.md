@@ -12,3 +12,7 @@ Play: https://rbresullar-arch.github.io/QR-Brawl/
 The root `index.html` is the game selection screen. Old links and QR codes that point at the root are redirected to the right game.
 
 Each game is a single self-contained `index.html`. It must be served over https (GitHub Pages); `file://` cannot accept phones.
+
+## Credits
+
+Pastel Bistro sounds: kitchen sounds (knife, sizzle, wok, gas burner, bells, coins, wipe) are generated procedurally; UI sounds are from Kenney Interface Sounds (CC0, kenney.nl).
